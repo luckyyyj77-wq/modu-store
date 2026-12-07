@@ -188,7 +188,7 @@ GET /api/search?q=카카오톡
 
 #### 캐싱
 
-- 두 마켓 모두 성공하면 `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`을 보냅니다. Vercel CDN이 같은 검색어를 5분간 캐시합니다 (브라우저에는 `public`만 보이는 것이 정상).
+- 두 마켓 모두 성공하면 `Cache-Control: public, s-maxage=3600, stale-while-revalidate=86400`을 보냅니다. Vercel CDN이 같은 검색어를 1시간 캐시합니다 (브라우저에는 `public`만 보이는 것이 정상).
 - 한쪽이라도 실패하면 `no-store`로 응답해 일시적 오류가 캐시되지 않게 합니다.
 
 ---
@@ -358,7 +358,7 @@ vercel deploy
 현재 iOS(`country=kr`)와 Android(`country=kr`, `lang=ko`) 모두 한국 마켓으로 고정되어 있습니다. 다국가 지원 시 검색창 옆에 국가 선택 UI를 추가하고, API Route에 파라미터로 넘겨야 합니다.
 
 ### 캐싱 구조
-`searchIos`의 `fetch`는 `next: { revalidate: 0 }`으로 서버 측 데이터 캐시를 쓰지 않습니다. 대신 `/api/search` 응답 자체에 `s-maxage=300`을 붙여 Vercel CDN 단에서 캐시합니다 (6장 참고). 같은 검색어를 반복 호출해도 Apple·Google로 요청이 가지 않습니다.
+`searchIos`의 `fetch`는 `next: { revalidate: 0 }`으로 서버 측 데이터 캐시를 쓰지 않습니다. 대신 `/api/search` 응답 자체에 `s-maxage=3600`을 붙여 Vercel CDN 단에서 캐시합니다 (6장 참고). 같은 검색어를 반복 호출해도 Apple·Google로 요청이 가지 않습니다.
 
 ---
 
@@ -371,3 +371,35 @@ vercel deploy
 | 중 | 평점 변동 트래커 | 특정 앱의 평점/리뷰 수 추이를 시계열로 저장·시각화 |
 | 하 | 다국가 지원 | 국가 선택 UI 추가, API Route에 `country` 파라미터 전달 |
 | 하 | Android ratingCount 표시 | `gplay.app()` 추가 호출 또는 배치 처리로 리뷰 수 제공 |
+
+---
+
+## 13. 앱인토스 미니앱과 API 공유
+
+앱인토스 미니앱 버전(`C:\projects	oss\modu`)이 이 프로젝트의 `/api/search`를 그대로 호출합니다.
+
+- CORS: `Access-Control-Allow-Origin: *` + `OPTIONS` 응답. 출처별 헤더 대신 `*`를 쓰는 이유는 CDN 캐시에 출처별 응답이 섞이지 않게 하기 위해서입니다.
+- API 응답 형식(`SearchResponse`)을 바꾸면 미니앱도 함께 고쳐야 합니다.
+
+## 14. 사용량 모니터링과 유료 전환
+
+보험용 모니터링입니다. 설정 전에는 아무 동작도 하지 않습니다.
+
+### 구조
+- `lib/usage.ts`: `/api/search` 함수가 실제 실행될 때(CDN 캐시 미스 = 비용이 드는 호출)마다 Upstash Redis에 일별(`usage:day:<날짜>:toss|web`)·월별(`usage:month:<월>`) 카운트를 올립니다. 응답을 보낸 뒤(`after`) 실행되므로 검색 속도에 영향이 없습니다. 출처가 `*.tossmini.com`이면 `toss`, 나머지는 `web`.
+- `.github/workflows/usage-check.yml` + `scripts/check-usage.mjs`: 매일 09:00(KST)에 최근 7일·이번 달 수치를 읽고, 기준을 넘으면 GitHub 이슈(`[사용량 알림] …`)를 엽니다. 같은 달 이슈가 열려 있으면 댓글로 추가합니다. Actions 실행 화면 요약에서 표로도 볼 수 있습니다.
+
+### 켜는 방법 (1회)
+1. Vercel 대시보드 → 이 프로젝트 → Storage(또는 Marketplace) → **Upstash Redis** 무료 DB 연결. 환경 변수(`KV_REST_API_URL`/`KV_REST_API_TOKEN` 또는 `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`)가 자동으로 들어가면 재배포.
+2. 같은 URL·토큰을 GitHub 저장소 Settings → Secrets and variables → Actions에 `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`으로 등록.
+3. (선택) Variables에 `USAGE_MONTHLY_WARN`(기본 500000), `USAGE_TOSS_DAILY_WARN`(기본 1000).
+4. Actions 탭에서 "사용량 확인"을 수동 실행(Run workflow)해 동작 확인.
+5. 저장소 Watch 설정이 이슈 알림을 받도록 되어 있는지 확인 (기본값이면 메일이 옵니다).
+
+Vercel 자체도 한도에 가까워지면 계정 메일로 알림을 보냅니다. 이 모니터링은 그보다 먼저, 그리고 미니앱 증가를 따로 보기 위한 것입니다.
+
+### 알림이 오면 (대응 순서)
+1. Vercel 대시보드 Usage에서 실제 한도 대비 사용률 확인.
+2. 캐시를 더 늘림 (`s-maxage`를 6~24시간으로).
+3. 광고 수입이 월 $20 이상이면 **Vercel Pro로 전환**하고 Settings → Billing → **Spend Management**에서 월 지출 상한 설정. Hobby는 상업적 이용 불가라 수입이 생기면 Pro가 원칙입니다.
+4. 미니앱 트래픽이 웹을 압도하면 API를 별도 프로젝트로 분리하고 CORS를 `*.tossmini.com`으로 좁힘.

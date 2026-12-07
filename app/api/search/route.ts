@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import gplay from "google-play-scraper";
 import type { StoreApp, SearchResponse } from "@/lib/types";
+import { recordSearch, usageSourceFromOrigin } from "@/lib/usage";
 
 export const runtime = "nodejs";
 
@@ -100,6 +101,10 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  // 캐시 미스로 함수가 실제 실행된 횟수만 집계 (응답 후 실행, 환경 변수 없으면 무시)
+  const source = usageSourceFromOrigin(request.headers.get("origin"));
+  after(() => recordSearch(source));
+
   const [iosResult, androidResult] = await Promise.allSettled([
     searchIos(term),
     searchAndroid(term),
@@ -121,9 +126,10 @@ export async function GET(request: NextRequest) {
     },
   };
 
-  // Cache successful results at the CDN so repeated queries don't hit
-  // Apple/Google every time. Skip caching when either store failed, so a
-  // transient error isn't served to other users.
+  // Cache successful results at the CDN for an hour (ratings/prices change
+  // slowly) so repeated queries don't hit Apple/Google or run this function.
+  // Skip caching when either store failed, so a transient error isn't served
+  // to other users.
   const hasError = payload.errors.ios !== null || payload.errors.android !== null;
 
   return NextResponse.json(payload, {
@@ -131,7 +137,7 @@ export async function GET(request: NextRequest) {
       ...CORS_HEADERS,
       "Cache-Control": hasError
         ? "no-store"
-        : "public, s-maxage=300, stale-while-revalidate=600",
+        : "public, s-maxage=3600, stale-while-revalidate=86400",
     },
   });
 }
