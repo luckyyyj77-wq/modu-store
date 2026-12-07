@@ -70,20 +70,33 @@ async function searchAndroid(term: string): Promise<StoreApp[]> {
   }));
 }
 
+// The Apps in Toss mini-app version of 모두스토어 calls this API from
+// *.tossmini.com. The data is public and responses are CDN-cached, so allow
+// any origin rather than echoing a per-origin header into the shared cache.
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Max-Age": "86400",
+};
+
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function GET(request: NextRequest) {
   const term = request.nextUrl.searchParams.get("q")?.trim();
 
   if (!term) {
     return NextResponse.json(
       { error: "검색어(q)를 입력해주세요." },
-      { status: 400 }
+      { status: 400, headers: CORS_HEADERS }
     );
   }
 
   if (term.length > MAX_QUERY_LENGTH) {
     return NextResponse.json(
       { error: `검색어는 ${MAX_QUERY_LENGTH}자 이하로 입력해주세요.` },
-      { status: 400 }
+      { status: 400, headers: CORS_HEADERS }
     );
   }
 
@@ -115,6 +128,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(payload, {
     headers: {
+      ...CORS_HEADERS,
       "Cache-Control": hasError
         ? "no-store"
         : "public, s-maxage=300, stale-while-revalidate=600",
