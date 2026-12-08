@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import gplay from "google-play-scraper";
 import type { StoreApp, SearchResponse } from "@/lib/types";
 import { recordSearch, usageSourceFromOrigin } from "@/lib/usage";
+import { clientIp, isRateLimited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -98,6 +99,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       { error: `검색어는 ${MAX_QUERY_LENGTH}자 이하로 입력해주세요.` },
       { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  // 검색어를 바꿔 가며 긁어 가는 호출 방지. 캐시 미스일 때만 여기까지 와요.
+  if (await isRateLimited(clientIp(request.headers))) {
+    return NextResponse.json(
+      { error: "요청이 너무 많아요. 잠시 후 다시 시도해주세요." },
+      {
+        status: 429,
+        headers: { ...CORS_HEADERS, "Cache-Control": "no-store", "Retry-After": "60" },
+      }
     );
   }
 

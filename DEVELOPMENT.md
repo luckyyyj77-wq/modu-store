@@ -380,6 +380,8 @@ vercel deploy
 
 - CORS: `Access-Control-Allow-Origin: *` + `OPTIONS` 응답. 출처별 헤더 대신 `*`를 쓰는 이유는 CDN 캐시에 출처별 응답이 섞이지 않게 하기 위해서입니다.
 - API 응답 형식(`SearchResponse`)을 바꾸면 미니앱도 함께 고쳐야 합니다.
+- CORS는 보안장치가 아닙니다(브라우저만 지키고 curl·스크립트는 무시). 남용 방지는 CDN 캐시 + 아래 레이트리밋이 담당합니다.
+- 레이트리밋(`lib/rate-limit.ts`): 캐시 미스 호출만 IP당 분당 30회까지, 초과 시 429. 14절의 Upstash 환경 변수를 같이 쓰며, 없거나 Redis 장애면 통과(fail-open).
 
 ## 14. 사용량 모니터링과 유료 전환
 
