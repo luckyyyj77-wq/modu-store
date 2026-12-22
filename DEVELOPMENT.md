@@ -410,9 +410,13 @@ vercel deploy
 
 ## 14. 사용량과 남용 대비
 
-2026-12-22에 Upstash Redis 기반 레이트리밋과 사용량 집계를 제거했습니다. 환경 변수를 연결한 적이 없어 실제로 동작하지 않았고, Vercel 기본 기능으로 대신할 수 있기 때문입니다. **현재 앱 자체의 호출 횟수 제한은 없습니다.**
+2026-12-22에 Upstash Redis 기반 레이트리밋과 사용량 집계를 제거했습니다. 환경 변수를 연결한 적이 없어 실제로 동작하지 않았고, Vercel 기본 기능으로 대신할 수 있기 때문입니다. 호출 제한은 코드가 아니라 Vercel Firewall이 담당합니다.
 
+- 방화벽 규칙(이 프로젝트에만 적용, `vercel firewall rules list`로 확인):
+  1. `Block exploit probes`: `.php`, `/.env`, `/.git`, `/wp-` 등 이 앱에 없는 탐색용 경로를 403으로 차단.
+  2. `API rate limit per IP`: `/api/`는 IP당 60초에 60회까지, 초과 시 429. CDN 캐시보다 먼저 검사하며, 횟수는 리전별로 셉니다.
+- 보안 헤더(`next.config.ts`): CSP, `nosniff`, 프레임 삽입 금지 등. 외부 이미지나 스크립트 출처를 추가할 때는 CSP도 함께 고쳐야 합니다.
 - 사용량: Vercel 대시보드의 Observability와 Usage에서 확인합니다.
 - 비용: 팀이 Vercel Pro이며, Settings → Billing의 팀 예산이 기준을 넘으면 알림을 보냅니다. 예산 알림만으로는 사용이 멈추지 않습니다.
-- 남용이 보이면: Vercel Firewall에서 `/api/` 경로에 IP별 Rate Limit 규칙을 추가합니다(코드 변경 불필요, 허용된 요청 수만큼 과금).
+- 남용이 보이면: `vercel firewall traffic`으로 상위 IP를 확인하고 제한을 낮추거나 IP를 차단합니다. 공격 중에는 Attack Mode를 켤 수 있지만 미니앱의 API 호출까지 막힐 수 있습니다.
 - 트래픽이 늘면: `s-maxage`를 6~24시간으로 늘립니다. 미니앱 트래픽이 웹을 압도하면 API를 별도 프로젝트로 분리합니다.
