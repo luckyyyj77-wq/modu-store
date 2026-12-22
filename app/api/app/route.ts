@@ -10,6 +10,35 @@ const ANDROID_ID = /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/;
 const MAX_ANDROID_ID_LENGTH = 150;
 const MAX_SCREENSHOTS = 6;
 
+// lookup API는 분류 이름을 영어로만 줘서 번호로 바꿔요. 없는 번호는 영어 이름 그대로.
+const IOS_GENRES: Record<number, string> = {
+  6000: "비즈니스",
+  6001: "날씨",
+  6002: "유틸리티",
+  6003: "여행",
+  6004: "스포츠",
+  6005: "소셜 네트워킹",
+  6006: "참고",
+  6007: "생산성",
+  6008: "사진 및 비디오",
+  6009: "뉴스",
+  6010: "내비게이션",
+  6011: "음악",
+  6012: "라이프스타일",
+  6013: "건강 및 피트니스",
+  6014: "게임",
+  6015: "금융",
+  6016: "엔터테인먼트",
+  6017: "교육",
+  6018: "도서",
+  6020: "의료",
+  6021: "잡지 및 신문",
+  6023: "음식 및 음료",
+  6024: "쇼핑",
+  6026: "개발자 도구",
+  6027: "그래픽 및 디자인",
+};
+
 type ItunesApp = {
   trackId: number;
   trackName: string;
@@ -19,6 +48,7 @@ type ItunesApp = {
   formattedPrice?: string;
   version?: string;
   currentVersionReleaseDate?: string;
+  primaryGenreId?: number;
   primaryGenreName?: string;
   minimumOsVersion?: string;
   releaseNotes?: string;
@@ -32,7 +62,6 @@ async function iosDetail(id: string): Promise<AppDetail | null> {
   url.searchParams.set("id", id);
   url.searchParams.set("country", "kr");
   url.searchParams.set("entity", "software");
-  url.searchParams.set("lang", "ko_kr"); // 분류 이름을 한국어로
 
   const res = await fetch(url, {
     cache: "no-store",
@@ -58,7 +87,7 @@ async function iosDetail(id: string): Promise<AppDetail | null> {
     price: app.formattedPrice || "무료",
     version: app.version ?? null,
     updatedAt: app.currentVersionReleaseDate ?? null,
-    genre: app.primaryGenreName ?? null,
+    genre: IOS_GENRES[app.primaryGenreId ?? 0] ?? app.primaryGenreName ?? null,
     minOs: app.minimumOsVersion ? `iOS ${app.minimumOsVersion} 이상` : null,
     installs: null,
     releaseNotes: app.releaseNotes?.trim() || null,
