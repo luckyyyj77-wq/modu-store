@@ -32,7 +32,7 @@
 
 | 구분 | 라이브러리 / 버전 |
 |------|------------------|
-| 프레임워크 | Next.js 16.2.9 (App Router, Turbopack) |
+| 프레임워크 | Next.js 16.4.6 (App Router, Turbopack) |
 | UI 라이브러리 | React 19.2.4 |
 | 스타일링 | Tailwind CSS v4 |
 | iOS 데이터 | iTunes Search API (공개 REST API) |
@@ -51,13 +51,17 @@ modu-store/
 │   ├── layout.tsx                # 루트 레이아웃 (폰트, 메타데이터)
 │   ├── globals.css               # 디자인 토큰 + 전역 스타일
 │   └── api/
-│       └── search/
-│           └── route.ts          # GET /api/search — 통합 검색 엔드포인트
+│       ├── search/
+│       │   └── route.ts          # GET /api/search — 통합 검색 엔드포인트
+│       └── app/
+│           └── route.ts          # GET /api/app — 앱 한 개의 상세 정보 (비교용)
 │   └── components/
 │       ├── StoreCard.tsx         # 개별 앱 카드
+│       ├── CompareDialog.tsx     # 두 마켓 앱 상세 비교 창
 │       ├── ResultsColumn.tsx     # 마켓별 결과 컬럼
 │       └── SeamDivider.tsx       # 데스크톱 가운데 구분선
 ├── lib/
+│   ├── match.ts                  # 반대 마켓에서 같은 앱 추정
 │   └── types.ts                  # 공유 타입 (StoreApp, SearchResponse)
 ├── public/                       # 정적 파일
 ├── next.config.ts
@@ -191,6 +195,18 @@ GET /api/search?q=카카오톡
 - 두 마켓 모두 성공하면 `Cache-Control: public, s-maxage=3600, stale-while-revalidate=86400`을 보냅니다. Vercel CDN이 같은 검색어를 1시간 캐시합니다 (브라우저에는 `public`만 보이는 것이 정상).
 - 한쪽이라도 실패하면 `no-store`로 응답해 일시적 오류가 캐시되지 않게 합니다.
 
+### `GET /api/app`
+
+비교 화면에 쓰는 앱 한 개의 상세 정보(`AppDetail`)를 반환합니다.
+
+| 파라미터 | 필수 | 설명 |
+|---------|------|------|
+| `store` | ✅ | `ios` 또는 `android` |
+| `id` | ✅ | App Store 숫자 ID 또는 Play Store 패키지 이름 |
+
+- 200 응답은 검색과 똑같이 CDN에서 1시간 캐시합니다. 400(잘못된 요청) · 404(앱 없음) · 502(스토어 조회 실패)는 캐시하지 않습니다.
+- App Store는 설치 수를 공개하지 않아 `installs`가 항상 `null`입니다. Play Store가 "기기마다 다름"으로 표시하는 앱은 `version` · `minOs`가 `null`입니다.
+
 ---
 
 ## 7. 컴포넌트
@@ -249,6 +265,12 @@ GET /api/search?q=카카오톡
 - `<a>` 태그로 구현되어 `target="_blank"` + `rel="noopener noreferrer"` 적용
 - 아이콘 이미지는 `loading="lazy"`로 지연 로드, `icon`이 `null`이면 앱 이름 첫 글자 플레이스홀더 표시
 - iOS 아이콘 URL: iTunes 기본 `100x100` → `256x256`으로 교체하여 고해상도 표시
+
+---
+
+### `CompareDialog.tsx`
+
+카드의 "비교" 버튼을 누르면 열리는 창. 반대 마켓의 짝은 `lib/match.ts`가 이름·개발사로 추정하며, 창 위쪽 목록에서 바꿀 수 있습니다. 한쪽 조회가 실패해도 다른 쪽은 그대로 보입니다.
 
 ---
 
@@ -352,7 +374,10 @@ vercel deploy
 `google-play-scraper`는 Google Play의 공개 페이지를 파싱하는 비공식 라이브러리입니다. Google이 마켓 페이지 레이아웃을 변경하면 Android 검색이 일시적으로 깨질 수 있습니다. 장애가 반복되면 공식 Google Play Developer API 등 대안으로 교체를 검토하세요.
 
 ### Android ratingCount 미제공
-`google-play-scraper`가 반환하는 검색 결과 객체에는 리뷰 수(`ratingCount`)가 포함되지 않아 항상 `null`입니다. 상세 페이지 API(`gplay.app()`)를 별도 호출하면 얻을 수 있지만, 검색 결과 12건 × 개별 호출은 응답 지연을 유발하므로 현재 MVP에서는 생략했습니다.
+`google-play-scraper`가 반환하는 검색 결과 객체에는 리뷰 수(`ratingCount`)가 포함되지 않아 항상 `null`입니다. 상세 페이지 API(`gplay.app()`)를 별도 호출하면 얻을 수 있지만, 검색 결과에는 넣지 않고 비교 화면(`/api/app`)에서만 보여 줍니다.
+
+### 하위 패키지 버전 고정 (`package.json`의 `overrides`)
+`google-play-scraper` → `cheerio`가 쓰는 `parse5` 7.x에 서비스 거부 취약점(GHSA-wp8c-jm64-5g84)이 있어 8.1.1 이상으로 고정했습니다. 앱 상세 조회가 앱 설명을 이 패키지로 읽기 때문입니다. `cheerio`가 패치된 버전을 직접 쓰게 되면 `overrides`를 지우세요. `css-what`의 moderate 경고는 남아 있지만, 이 앱은 외부 입력을 CSS 선택자로 쓰지 않습니다.
 
 ### 국가 코드 고정
 현재 iOS(`country=kr`)와 Android(`country=kr`, `lang=ko`) 모두 한국 마켓으로 고정되어 있습니다. 다국가 지원 시 검색창 옆에 국가 선택 UI를 추가하고, API Route에 파라미터로 넘겨야 합니다.
@@ -370,7 +395,7 @@ vercel deploy
 | 중 | 실시간 인기 검색어 | 서비스 내 검색 빈도를 집계해 홈 화면에 표시 |
 | 중 | 평점 변동 트래커 | 특정 앱의 평점/리뷰 수 추이를 시계열로 저장·시각화 |
 | 하 | 다국가 지원 | 국가 선택 UI 추가, API Route에 `country` 파라미터 전달 |
-| 하 | Android ratingCount 표시 | `gplay.app()` 추가 호출 또는 배치 처리로 리뷰 수 제공 |
+| 하 | 검색 결과에 Android 평가 수 표시 | 비교 화면에는 이미 표시됨. 목록에도 넣으려면 `gplay.app()` 병렬 호출 필요 |
 
 ---
 
@@ -380,28 +405,14 @@ vercel deploy
 
 - CORS: `Access-Control-Allow-Origin: *` + `OPTIONS` 응답. 출처별 헤더 대신 `*`를 쓰는 이유는 CDN 캐시에 출처별 응답이 섞이지 않게 하기 위해서입니다.
 - API 응답 형식(`SearchResponse`)을 바꾸면 미니앱도 함께 고쳐야 합니다.
-- CORS는 보안장치가 아닙니다(브라우저만 지키고 curl·스크립트는 무시). 남용 방지는 CDN 캐시 + 아래 레이트리밋이 담당합니다.
-- 레이트리밋(`lib/rate-limit.ts`): 캐시 미스 호출만 IP당 분당 30회까지, 초과 시 429. 14절의 Upstash 환경 변수를 같이 쓰며, 없거나 Redis 장애면 통과(fail-open).
+- CORS는 보안장치가 아닙니다(브라우저만 지키고 curl·스크립트는 무시). 반복 호출은 CDN 캐시가 받아 줍니다.
+- 비교 화면용 `/api/app`은 웹에서만 쓰며 CORS를 열지 않았습니다.
 
-## 14. 사용량 모니터링과 유료 전환
+## 14. 사용량과 남용 대비
 
-보험용 모니터링입니다. 설정 전에는 아무 동작도 하지 않습니다.
+2026-12-22에 Upstash Redis 기반 레이트리밋과 사용량 집계를 제거했습니다. 환경 변수를 연결한 적이 없어 실제로 동작하지 않았고, Vercel 기본 기능으로 대신할 수 있기 때문입니다. **현재 앱 자체의 호출 횟수 제한은 없습니다.**
 
-### 구조
-- `lib/usage.ts`: `/api/search` 함수가 실제 실행될 때(CDN 캐시 미스 = 비용이 드는 호출)마다 Upstash Redis에 일별(`usage:day:<날짜>:toss|web`)·월별(`usage:month:<월>`) 카운트를 올립니다. 응답을 보낸 뒤(`after`) 실행되므로 검색 속도에 영향이 없습니다. 출처가 `*.tossmini.com`이면 `toss`, 나머지는 `web`.
-- `.github/workflows/usage-check.yml` + `scripts/check-usage.mjs`: 매일 09:00(KST)에 최근 7일·이번 달 수치를 읽고, 기준을 넘으면 GitHub 이슈(`[사용량 알림] …`)를 엽니다. 같은 달 이슈가 열려 있으면 댓글로 추가합니다. Actions 실행 화면 요약에서 표로도 볼 수 있습니다.
-
-### 켜는 방법 (1회)
-1. Vercel 대시보드 → 이 프로젝트 → Storage(또는 Marketplace) → **Upstash Redis** 무료 DB 연결. 환경 변수(`KV_REST_API_URL`/`KV_REST_API_TOKEN` 또는 `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`)가 자동으로 들어가면 재배포.
-2. 같은 URL·토큰을 GitHub 저장소 Settings → Secrets and variables → Actions에 `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`으로 등록.
-3. (선택) Variables에 `USAGE_MONTHLY_WARN`(기본 500000), `USAGE_TOSS_DAILY_WARN`(기본 1000).
-4. Actions 탭에서 "사용량 확인"을 수동 실행(Run workflow)해 동작 확인.
-5. 저장소 Watch 설정이 이슈 알림을 받도록 되어 있는지 확인 (기본값이면 메일이 옵니다).
-
-Vercel 자체도 한도에 가까워지면 계정 메일로 알림을 보냅니다. 이 모니터링은 그보다 먼저, 그리고 미니앱 증가를 따로 보기 위한 것입니다.
-
-### 알림이 오면 (대응 순서)
-1. Vercel 대시보드 Usage에서 실제 한도 대비 사용률 확인.
-2. 캐시를 더 늘림 (`s-maxage`를 6~24시간으로).
-3. 광고 수입이 월 $20 이상이면 **Vercel Pro로 전환**하고 Settings → Billing → **Spend Management**에서 월 지출 상한 설정. Hobby는 상업적 이용 불가라 수입이 생기면 Pro가 원칙입니다.
-4. 미니앱 트래픽이 웹을 압도하면 API를 별도 프로젝트로 분리하고 CORS를 `*.tossmini.com`으로 좁힘.
+- 사용량: Vercel 대시보드의 Observability와 Usage에서 확인합니다.
+- 비용: 팀이 Vercel Pro이며, Settings → Billing의 팀 예산이 기준을 넘으면 알림을 보냅니다. 예산 알림만으로는 사용이 멈추지 않습니다.
+- 남용이 보이면: Vercel Firewall에서 `/api/` 경로에 IP별 Rate Limit 규칙을 추가합니다(코드 변경 불필요, 허용된 요청 수만큼 과금).
+- 트래픽이 늘면: `s-maxage`를 6~24시간으로 늘립니다. 미니앱 트래픽이 웹을 압도하면 API를 별도 프로젝트로 분리합니다.

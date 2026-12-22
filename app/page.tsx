@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { SearchResponse } from "@/lib/types";
+import { findCounterpart } from "@/lib/match";
+import type { SearchResponse, Store } from "@/lib/types";
+import { CompareDialog, type Selection } from "./components/CompareDialog";
 import { ResultsColumn } from "./components/ResultsColumn";
 import { SeamDivider } from "./components/SeamDivider";
 
@@ -40,6 +42,7 @@ export default function Home() {
   const [status, setStatus] = useState<Status>("idle");
   const [tab, setTab] = useState<"ios" | "android">("ios");
   const [recent, setRecent] = useState<string[]>([]);
+  const [compare, setCompare] = useState<Selection | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Only the latest request may update the screen; slower, older responses
   // are aborted so they can't overwrite newer results.
@@ -59,6 +62,7 @@ export default function Home() {
       return next;
     });
 
+    setCompare(null); // 비교 대상은 이전 검색 결과에 속하므로 함께 닫아요
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -98,6 +102,7 @@ export default function Home() {
         runSearchRef.current(q, { pushUrl: false });
       } else {
         abortRef.current?.abort();
+        setCompare(null);
         setResult(null);
         setStatus("idle");
       }
@@ -136,6 +141,18 @@ export default function Home() {
   function pickRecent(term: string) {
     setInput(term);
     runSearch(term, { pushUrl: true });
+  }
+
+  function openCompare(store: Store, id: string) {
+    if (!result) return;
+    const other: Store = store === "ios" ? "android" : "ios";
+    const app = result[store].find((a) => a.id === id);
+    const match = app ? findCounterpart(app, result[other]) : null;
+    setCompare(
+      store === "ios"
+        ? { ios: id, android: match?.id ?? null }
+        : { ios: match?.id ?? null, android: id }
+    );
   }
 
   function clearRecent() {
@@ -287,6 +304,7 @@ export default function Home() {
               apps={result.ios}
               error={result.errors.ios}
               hasSearched={hasSearched}
+              onCompare={openCompare}
             />
             <SeamDivider />
             <ResultsColumn
@@ -296,6 +314,7 @@ export default function Home() {
               apps={result.android}
               error={result.errors.android}
               hasSearched={hasSearched}
+              onCompare={openCompare}
             />
           </div>
 
@@ -309,6 +328,7 @@ export default function Home() {
                 apps={result.ios}
                 error={result.errors.ios}
                 hasSearched={hasSearched}
+                onCompare={openCompare}
               />
             ) : (
               <ResultsColumn
@@ -318,10 +338,20 @@ export default function Home() {
                 apps={result.android}
                 error={result.errors.android}
                 hasSearched={hasSearched}
+                onCompare={openCompare}
               />
             )}
           </div>
         </div>
+      )}
+
+      {result && compare && (
+        <CompareDialog
+          result={result}
+          selection={compare}
+          onChange={setCompare}
+          onClose={() => setCompare(null)}
+        />
       )}
 
       <footer className="mt-auto pt-16 text-center font-[family-name:var(--font-mono)] text-[11px] text-[var(--color-ink-soft)]/70">

@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse, after } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import gplay from "google-play-scraper";
 import type { StoreApp, SearchResponse } from "@/lib/types";
-import { recordSearch, usageSourceFromOrigin } from "@/lib/usage";
-import { clientIp, isRateLimited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -101,21 +99,6 @@ export async function GET(request: NextRequest) {
       { status: 400, headers: CORS_HEADERS }
     );
   }
-
-  // 검색어를 바꿔 가며 긁어 가는 호출 방지. 캐시 미스일 때만 여기까지 와요.
-  if (await isRateLimited(clientIp(request.headers))) {
-    return NextResponse.json(
-      { error: "요청이 너무 많아요. 잠시 후 다시 시도해주세요." },
-      {
-        status: 429,
-        headers: { ...CORS_HEADERS, "Cache-Control": "no-store", "Retry-After": "60" },
-      }
-    );
-  }
-
-  // 캐시 미스로 함수가 실제 실행된 횟수만 집계 (응답 후 실행, 환경 변수 없으면 무시)
-  const source = usageSourceFromOrigin(request.headers.get("origin"));
-  after(() => recordSearch(source));
 
   const [iosResult, androidResult] = await Promise.allSettled([
     searchIos(term),

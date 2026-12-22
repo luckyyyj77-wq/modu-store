@@ -1,4 +1,4 @@
-import type { StoreApp } from "@/lib/types";
+import type { Store, StoreApp } from "@/lib/types";
 import { StoreCard } from "./StoreCard";
 
 export function ResultsColumn({
@@ -8,13 +8,15 @@ export function ResultsColumn({
   apps,
   error,
   hasSearched,
+  onCompare,
 }: {
-  platform: "ios" | "android";
+  platform: Store;
   label: string;
   icon: string;
   apps: StoreApp[];
   error: string | null;
   hasSearched: boolean;
+  onCompare: (store: Store, id: string) => void;
 }) {
   const tint =
     platform === "ios"
@@ -52,7 +54,13 @@ export function ResultsColumn({
 
       <div className="flex flex-col gap-2">
         {apps.map((app, i) => (
-          <StoreCard key={app.id} app={app} platform={platform} index={i} />
+          <StoreCard
+            key={app.id}
+            app={app}
+            platform={platform}
+            index={i}
+            onCompare={onCompare}
+          />
         ))}
       </div>
     </div>
