@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { findCounterpart } from "@/lib/match";
 import type { SearchResponse, Store } from "@/lib/types";
 import { CompareDialog, type Selection } from "./components/CompareDialog";
 import { ResultsColumn } from "./components/ResultsColumn";
+import { SearchBox } from "./components/SearchBox";
 import { SeamDivider } from "./components/SeamDivider";
 
 type Status = "idle" | "loading" | "done" | "error";
 
 const RECENT_KEY = "modu-store:recent";
 const RECENT_MAX = 6;
+const MAX_QUERY_LENGTH = 100; // /api/search의 제한과 같아요
 
 function loadRecent(): string[] {
   try {
@@ -33,7 +35,8 @@ function saveRecent(list: string[]) {
 }
 
 function queryFromUrl(): string {
-  return new URLSearchParams(window.location.search).get("q")?.trim() ?? "";
+  const q = new URLSearchParams(window.location.search).get("q") ?? "";
+  return q.trim().slice(0, MAX_QUERY_LENGTH);
 }
 
 export default function Home() {
@@ -132,12 +135,6 @@ export default function Home() {
     };
   }, []);
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    inputRef.current?.blur(); // hide the mobile keyboard so results are visible
-    runSearch(input, { pushUrl: true });
-  }
-
   function pickRecent(term: string) {
     setInput(term);
     runSearch(term, { pushUrl: true });
@@ -155,6 +152,11 @@ export default function Home() {
     );
   }
 
+  // 실패한 검색은 CDN에 캐시되지 않으므로 그대로 다시 요청하면 돼요.
+  function retry() {
+    runSearch(queryFromUrl(), { pushUrl: false });
+  }
+
   function clearRecent() {
     setRecent([]);
     saveRecent([]);
@@ -168,7 +170,7 @@ export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-5 pb-16 pt-10 md:pt-16">
       <header className="mb-8 text-center md:mb-12">
-        <p className="mb-2 font-[family-name:var(--font-mono)] text-[12px] uppercase tracking-[0.2em] text-[var(--color-seam)]">
+        <p className="mb-2 font-[family-name:var(--font-mono)] text-[12px] uppercase tracking-[0.2em] text-[var(--color-seam-ink)]">
           App Store × Play Store
         </p>
         <h1 className="text-[32px] font-black leading-tight md:text-[40px]">
@@ -179,30 +181,15 @@ export default function Home() {
         </p>
       </header>
 
-      <form
-        onSubmit={handleSubmit}
-        role="search"
-        className={`flex gap-2 ${recent.length > 0 ? "mb-3" : "mb-8 md:mb-10"}`}
-      >
-        <input
-          ref={inputRef}
-          type="search"
-          enterKeyHint="search"
-          aria-label="앱 이름 검색"
+      <div className={recent.length > 0 ? "mb-3" : "mb-8 md:mb-10"}>
+        <SearchBox
+          inputRef={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          maxLength={100}
-          placeholder="검색할 앱 이름을 입력하세요"
-          className="min-w-0 flex-1 rounded-xl border border-[var(--color-ink-soft)]/25 bg-[var(--color-paper-raised)] px-4 py-3 text-[16px] outline-none placeholder:text-[var(--color-ink-soft)]/70 focus:border-[var(--color-seam)] md:text-[15px]"
+          isLoading={isLoading}
+          onChange={setInput}
+          onSearch={(term) => runSearch(term, { pushUrl: true })}
         />
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="rounded-xl bg-[var(--color-ink)] px-5 py-3 text-[14px] font-medium text-[var(--color-paper)] transition-opacity hover:opacity-90 disabled:opacity-50"
-        >
-          {isLoading ? "검색 중" : "검색"}
-        </button>
-      </form>
+      </div>
 
       {recent.length > 0 && (
         <div className="mb-8 flex flex-wrap items-center gap-1.5 md:mb-10">
@@ -259,8 +246,14 @@ export default function Home() {
       )}
 
       {status === "error" && (
-        <p className="rounded-lg border border-[var(--color-coral)]/30 bg-[var(--color-coral)]/5 p-4 text-[14px] text-[var(--color-coral)]">
-          검색 중 문제가 생겼어요. 네트워크 연결을 확인하고 다시 시도해주세요.
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-coral)]/30 bg-[var(--color-coral)]/5 p-4 text-[14px] text-[var(--color-coral)]"
+        >
+          검색 중 문제가 생겼어요. 네트워크 연결을 확인해주세요.{" "}
+          <button type="button" onClick={retry} className="underline underline-offset-2">
+            다시 시도
+          </button>
         </p>
       )}
 
@@ -270,7 +263,7 @@ export default function Home() {
             예: 카카오톡, 인스타그램, 배달의민족처럼 찾고 싶은 앱 이름을
             입력해보세요.
           </p>
-          <p className="mt-2 hidden font-[family-name:var(--font-mono)] text-[11px] text-[var(--color-ink-soft)]/70 md:block">
+          <p className="mt-2 hidden font-[family-name:var(--font-mono)] text-[11px] text-[var(--color-ink-soft)] md:block">
             어디서든 <kbd className="rounded border border-[var(--color-ink-soft)]/30 px-1">/</kbd> 키를 누르면 검색창으로 이동해요.
           </p>
         </div>
@@ -305,6 +298,7 @@ export default function Home() {
               error={result.errors.ios}
               hasSearched={hasSearched}
               onCompare={openCompare}
+              onRetry={retry}
             />
             <SeamDivider />
             <ResultsColumn
@@ -315,6 +309,7 @@ export default function Home() {
               error={result.errors.android}
               hasSearched={hasSearched}
               onCompare={openCompare}
+              onRetry={retry}
             />
           </div>
 
@@ -329,6 +324,7 @@ export default function Home() {
                 error={result.errors.ios}
                 hasSearched={hasSearched}
                 onCompare={openCompare}
+              onRetry={retry}
               />
             ) : (
               <ResultsColumn
@@ -339,6 +335,7 @@ export default function Home() {
                 error={result.errors.android}
                 hasSearched={hasSearched}
                 onCompare={openCompare}
+              onRetry={retry}
               />
             )}
           </div>
@@ -354,7 +351,7 @@ export default function Home() {
         />
       )}
 
-      <footer className="mt-auto pt-16 text-center font-[family-name:var(--font-mono)] text-[11px] text-[var(--color-ink-soft)]/70">
+      <footer className="mt-auto pt-16 text-center font-[family-name:var(--font-mono)] text-[11px] text-[var(--color-ink-soft)]">
         <p>검색 결과는 각 마켓의 공식 다운로드 페이지로 연결됩니다.</p>
         <p className="mt-2">
           made by{" "}

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import gplay from "google-play-scraper";
+import { withTimeout } from "@/lib/timeout";
 import type { AppDetail } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
+
+const STORE_TIMEOUT_MS = 8000;
 
 const IOS_ID = /^\d{1,15}$/;
 const ANDROID_ID = /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/;
@@ -65,7 +68,7 @@ async function iosDetail(id: string): Promise<AppDetail | null> {
 
   const res = await fetch(url, {
     cache: "no-store",
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`iTunes API 응답 오류 (${res.status})`);
 
@@ -115,7 +118,11 @@ function htmlToText(html: string): string {
 async function androidDetail(id: string): Promise<AppDetail | null> {
   let app;
   try {
-    app = await gplay.app({ appId: id, lang: "ko", country: "kr" });
+    app = await withTimeout(
+      gplay.app({ appId: id, lang: "ko", country: "kr" }),
+      STORE_TIMEOUT_MS,
+      "Play Store 앱 상세"
+    );
   } catch (err) {
     if ((err as { status?: number }).status === 404) return null;
     throw err;

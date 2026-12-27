@@ -9,6 +9,7 @@ export function ResultsColumn({
   error,
   hasSearched,
   onCompare,
+  onRetry,
 }: {
   platform: Store;
   label: string;
@@ -17,6 +18,7 @@ export function ResultsColumn({
   error: string | null;
   hasSearched: boolean;
   onCompare: (store: Store, id: string) => void;
+  onRetry: () => void;
 }) {
   const tint =
     platform === "ios"
@@ -42,7 +44,10 @@ export function ResultsColumn({
 
       {error && (
         <p className="rounded-lg border border-[var(--color-coral)]/30 bg-[var(--color-coral)]/5 p-3 text-[13px] text-[var(--color-coral)]">
-          {error}
+          {error}{" "}
+          <button type="button" onClick={onRetry} className="underline underline-offset-2">
+            다시 시도
+          </button>
         </p>
       )}
 

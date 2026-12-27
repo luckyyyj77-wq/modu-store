@@ -39,3 +39,8 @@ export type AppDetail = {
   screenshots: string[];
   url: string;
 };
+
+// GET /api/suggest 응답: 검색창 자동완성
+export type SuggestResponse = {
+  suggestions: string[];
+};

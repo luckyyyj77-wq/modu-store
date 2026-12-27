@@ -32,7 +32,7 @@
 
 | 구분 | 라이브러리 / 버전 |
 |------|------------------|
-| 프레임워크 | Next.js 16.4.6 (App Router, Turbopack) |
+| 프레임워크 | Next.js 16.5.3 (App Router, Turbopack) |
 | UI 라이브러리 | React 19.2.4 |
 | 스타일링 | Tailwind CSS v4 |
 | iOS 데이터 | iTunes Search API (공개 REST API) |
@@ -53,16 +53,24 @@ modu-store/
 │   └── api/
 │       ├── search/
 │       │   └── route.ts          # GET /api/search — 통합 검색 엔드포인트
-│       └── app/
-│           └── route.ts          # GET /api/app — 앱 한 개의 상세 정보 (비교용)
+│       ├── app/
+│       │   └── route.ts          # GET /api/app — 앱 한 개의 상세 정보 (비교용)
+│       └── suggest/
+│           └── route.ts          # GET /api/suggest — 검색창 자동완성
+│   ├── robots.ts, manifest.ts    # 검색 로봇 규칙, 홈 화면 추가 정보
+│   ├── icon.svg, apple-icon.png, opengraph-image.png  # 아이콘·공유 이미지
 │   └── components/
+│       ├── SearchBox.tsx         # 검색창 + 자동완성 목록
 │       ├── StoreCard.tsx         # 개별 앱 카드
 │       ├── CompareDialog.tsx     # 두 마켓 앱 상세 비교 창
 │       ├── ResultsColumn.tsx     # 마켓별 결과 컬럼
 │       └── SeamDivider.tsx       # 데스크톱 가운데 구분선
 ├── lib/
 │   ├── match.ts                  # 반대 마켓에서 같은 앱 추정
+│   ├── suggest.ts                # 자동완성 검색어 정리
+│   ├── timeout.ts                # 스토어 응답 대기 시간 제한
 │   └── types.ts                  # 공유 타입 (StoreApp, SearchResponse)
+├── tests/                        # 단위 테스트 (node --test)
 ├── public/                       # 정적 파일
 ├── next.config.ts
 ├── tsconfig.json
@@ -89,6 +97,9 @@ npm start
 
 # 린트
 npm run lint
+
+# 단위 테스트 (Node 22.18 이상, 추가 패키지 없음)
+npm test
 ```
 
 별도의 `.env` 파일이나 API 키 설정은 필요 없습니다.
@@ -124,8 +135,9 @@ ResultsColumn × 2 (iOS / Android) 렌더링
 ### 핵심 설계 결정
 
 - **`Promise.allSettled`**: 한 마켓의 API 실패가 전체 검색을 막지 않도록 합니다. 실패한 쪽은 빈 배열 + 에러 메시지로 대체됩니다.
+- **응답 시간 제한**: 두 마켓 모두 8초를 넘기면 그쪽만 실패로 처리합니다. 한 마켓이 멈춰도 나머지 결과는 표시되고, 실패한 쪽에는 "다시 시도" 버튼이 나옵니다.
 - **API Route에 `runtime = "nodejs"` 명시**: `google-play-scraper`는 Node.js 네이티브 모듈을 사용하므로 Edge 런타임에서 동작하지 않습니다.
-- **`"use client"` 경계**: `page.tsx`만 `"use client"`를 선언하지만, `ResultsColumn` · `StoreCard` · `SeamDivider`는 이 파일에서 import되므로 **모두 클라이언트 번들에 포함되어 클라이언트 컴포넌트로 동작**합니다. 하위 컴포넌트에 지시어가 없는 이유는 서버 컴포넌트라서가 아니라, 이미 경계 아래에 있어 따로 선언할 필요가 없기 때문입니다. 서버 컴포넌트는 `layout.tsx`뿐입니다.
+- **`"use client"` 경계**: `page.tsx`만 `"use client"`를 선언하지만, `SearchBox` · `ResultsColumn` · `StoreCard` · `SeamDivider`는 이 파일에서 import되므로 **모두 클라이언트 번들에 포함되어 클라이언트 컴포넌트로 동작**합니다. 하위 컴포넌트에 지시어가 없는 이유는 서버 컴포넌트라서가 아니라, 이미 경계 아래에 있어 따로 선언할 필요가 없기 때문입니다. 서버 컴포넌트는 `layout.tsx`뿐입니다.
 
 ---
 
@@ -206,6 +218,15 @@ GET /api/search?q=카카오톡
 
 - 200 응답은 검색과 똑같이 CDN에서 1시간 캐시합니다. 400(잘못된 요청) · 404(앱 없음) · 502(스토어 조회 실패)는 캐시하지 않습니다.
 - App Store는 설치 수를 공개하지 않아 `installs`가 항상 `null`입니다. Play Store가 "기기마다 다름"으로 표시하는 앱은 `version` · `minOs`가 `null`입니다.
+
+### `GET /api/suggest`
+
+검색창 자동완성입니다. `q`(1~100자)를 받아 `{ "suggestions": string[] }`를 반환합니다.
+
+- Play Store의 검색어 제안을 사용합니다. Apple은 공개 API가 없습니다.
+- 200 응답은 CDN에서 하루 캐시하고, 400 · 502는 캐시하지 않습니다.
+- 라이브러리가 검색어를 이스케이프하지 않으므로 따옴표 · 역슬래시 · 제어 문자는 `cleanSuggestTerm`으로 먼저 뺍니다.
+- 화면은 입력이 250ms 멈춘 뒤 요청합니다. 이 호출도 방화벽의 IP당 분당 60회 제한에 포함됩니다.
 
 ---
 
@@ -332,8 +353,9 @@ type SearchResponse = {
 | `--color-android-tint` | `#e2f5ea` | Android 아이콘 배경 |
 | `--color-android-line` | `#bfe6d2` | Android 카드 테두리 |
 | `--color-seam` | `#e0983a` | 구분선 · 포커스 링 |
+| `--color-seam-ink` | `#8a5712` | 구분선 색 계열의 글자 (명암비 확보용) |
 | `--color-seam-soft` | `#f4dcb8` | 텍스트 셀렉션 배경 |
-| `--color-coral` | `#d95c43` | 에러 메시지 |
+| `--color-coral` | `#b8412a` | 에러 메시지 |
 
 ### 폰트
 
@@ -377,13 +399,15 @@ vercel deploy
 `google-play-scraper`가 반환하는 검색 결과 객체에는 리뷰 수(`ratingCount`)가 포함되지 않아 항상 `null`입니다. 상세 페이지 API(`gplay.app()`)를 별도 호출하면 얻을 수 있지만, 검색 결과에는 넣지 않고 비교 화면(`/api/app`)에서만 보여 줍니다.
 
 ### 하위 패키지 버전 고정 (`package.json`의 `overrides`)
-`google-play-scraper` → `cheerio`가 쓰는 `parse5` 7.x에 서비스 거부 취약점(GHSA-wp8c-jm64-5g84)이 있어 8.1.1 이상으로 고정했습니다. 앱 상세 조회가 앱 설명을 이 패키지로 읽기 때문입니다. `cheerio`가 패치된 버전을 직접 쓰게 되면 `overrides`를 지우세요. `css-what`의 moderate 경고는 남아 있지만, 이 앱은 외부 입력을 CSS 선택자로 쓰지 않습니다.
+`google-play-scraper` → `cheerio`가 쓰는 `parse5` 7.x에 서비스 거부 취약점(GHSA-wp8c-jm64-5g84)이 있어 8.1.1 이상으로 고정했습니다. 앱 상세 조회가 앱 설명을 이 패키지로 읽기 때문입니다. `cheerio`가 패치된 버전을 직접 쓰게 되면 `overrides`를 지우세요. `css-what`도 취약점이 고쳐진 8.1 이상으로 고정했습니다.
+
+`domutils` 3.x의 high 경고(2026-12-27 확인, `npm audit`에 6건으로 표시)는 남아 있습니다. 4.x로 강제하면 `cheerio`가 `adapter.isTag is not a function` 오류를 내 앱 상세 조회가 깨집니다. 이 앱에서는 Google이 준 앱 설명을 텍스트로 바꿀 때만 쓰입니다. `npm audit fix --force`는 google-play-scraper를 9.x로 낮추므로 실행하지 말고, `cheerio` 새 버전을 기다리세요.
 
 ### 국가 코드 고정
 현재 iOS(`country=kr`)와 Android(`country=kr`, `lang=ko`) 모두 한국 마켓으로 고정되어 있습니다. 다국가 지원 시 검색창 옆에 국가 선택 UI를 추가하고, API Route에 파라미터로 넘겨야 합니다.
 
 ### 캐싱 구조
-`searchIos`의 `fetch`는 `next: { revalidate: 0 }`으로 서버 측 데이터 캐시를 쓰지 않습니다. 대신 `/api/search` 응답 자체에 `s-maxage=3600`을 붙여 Vercel CDN 단에서 캐시합니다 (6장 참고). 같은 검색어를 반복 호출해도 Apple·Google로 요청이 가지 않습니다.
+`searchIos`의 `fetch`는 `cache: "no-store"`로 서버 측 데이터 캐시를 쓰지 않습니다. 대신 `/api/search` 응답 자체에 `s-maxage=3600`을 붙여 Vercel CDN 단에서 캐시합니다 (6장 참고). 같은 검색어를 반복 호출해도 Apple·Google로 요청이 가지 않습니다.
 
 ---
 
@@ -392,6 +416,7 @@ vercel deploy
 | 우선순위 | 기능 | 설명 |
 |---------|------|------|
 | 상 | 원링크 생성기 | iOS/Android 앱 존재 여부를 확인 후 기기를 자동 감지해 해당 스토어로 리디렉션하는 단축 URL 생성 |
+| 중 | 즐겨찾기 | 관심 앱을 브라우저에 저장 (DB 불필요) |
 | 중 | 실시간 인기 검색어 | 서비스 내 검색 빈도를 집계해 홈 화면에 표시 |
 | 중 | 평점 변동 트래커 | 특정 앱의 평점/리뷰 수 추이를 시계열로 저장·시각화 |
 | 하 | 다국가 지원 | 국가 선택 UI 추가, API Route에 `country` 파라미터 전달 |
@@ -401,7 +426,7 @@ vercel deploy
 
 ## 13. 앱인토스 미니앱과 API 공유
 
-앱인토스 미니앱 버전(`C:\projects	oss\modu`)이 이 프로젝트의 `/api/search`를 그대로 호출합니다.
+앱인토스 미니앱 버전(`C:\projects\toss\modu`)이 이 프로젝트의 `/api/search`를 그대로 호출합니다.
 
 - CORS: `Access-Control-Allow-Origin: *` + `OPTIONS` 응답. 출처별 헤더 대신 `*`를 쓰는 이유는 CDN 캐시에 출처별 응답이 섞이지 않게 하기 위해서입니다.
 - API 응답 형식(`SearchResponse`)을 바꾸면 미니앱도 함께 고쳐야 합니다.

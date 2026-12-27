@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import gplay from "google-play-scraper";
+import { withTimeout } from "@/lib/timeout";
 import type { StoreApp, SearchResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 15;
 
 const MAX_QUERY_LENGTH = 100;
+const STORE_TIMEOUT_MS = 8000;
 
 // Search results only from Google's/Apple's public catalog endpoints —
 // no scraping of anything requiring auth, no bypassing of paywalls.
@@ -29,7 +32,8 @@ async function searchIos(term: string): Promise<StoreApp[]> {
 
   const res = await fetch(url.toString(), {
     // iTunes search API is a public, unauthenticated catalog endpoint
-    next: { revalidate: 0 },
+    cache: "no-store",
+    signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -102,8 +106,11 @@ export async function GET(request: NextRequest) {
 
   const [iosResult, androidResult] = await Promise.allSettled([
     searchIos(term),
-    searchAndroid(term),
+    withTimeout(searchAndroid(term), STORE_TIMEOUT_MS, "Play Store 검색"),
   ]);
+  if (iosResult.status === "rejected") console.error("ios search failed", iosResult.reason);
+  if (androidResult.status === "rejected")
+    console.error("android search failed", androidResult.reason);
 
   const payload: SearchResponse = {
     query: term,
