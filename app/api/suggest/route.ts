@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import gplay from "google-play-scraper";
 import { cleanSuggestTerm } from "@/lib/suggest";
-import { withTimeout } from "@/lib/timeout";
+import { withBackup, withTimeout } from "@/lib/timeout";
 import type { SuggestResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -9,6 +9,7 @@ export const maxDuration = 10;
 
 const MAX_QUERY_LENGTH = 100;
 const TIMEOUT_MS = 4000;
+const BACKUP_AFTER_MS = 1200; // 보통 0.3초면 와요
 
 // 추천어가 하나도 없으면 라이브러리가 빈 배열 대신 null.map 오류를 던져요.
 async function fetchSuggestions(term: string): Promise<string[]> {
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const suggestions = await withTimeout(
-      fetchSuggestions(term),
+      withBackup(() => fetchSuggestions(term), BACKUP_AFTER_MS),
       TIMEOUT_MS,
       "Play Store 자동완성"
     );

@@ -7,3 +7,33 @@ export function withTimeout<T>(work: Promise<T>, ms: number, label: string): Pro
   });
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }
+
+// 가끔 응답이 멈추는 조회용. delayMs 안에 답이 없거나 실패하면 한 번 더 요청하고, 먼저 성공한 쪽을 써요.
+// 여러 번 실행해도 괜찮은 읽기 요청에만 쓰세요.
+export function withBackup<T>(run: () => Promise<T>, delayMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let failures = 0;
+    let backupStarted = false;
+    const attempt = () => {
+      run().then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (err) => {
+          failures += 1;
+          if (failures === 2) reject(err);
+          else startBackup();
+        }
+      );
+    };
+    const startBackup = () => {
+      if (backupStarted) return;
+      backupStarted = true;
+      clearTimeout(timer);
+      attempt();
+    };
+    const timer = setTimeout(startBackup, delayMs);
+    attempt();
+  });
+}
